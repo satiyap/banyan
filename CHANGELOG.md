@@ -2,6 +2,10 @@
 
 What each release of the Banyan desktop app does. The full history is in the git log.
 
+## 2.7.1 — 2026-12-05
+
+- Members can print the Monthly report or save it as a PDF, in the app and on the website.
+
 ## 2.7.0 — 2026-12-05
 
 - Year: download the report as a PDF, for the year or one quarter.
