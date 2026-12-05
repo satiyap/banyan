@@ -391,12 +391,18 @@ func TestMembersSignInWithAKeyAndSeeReportsAndNothingElse(t *testing.T) {
 	want(t, "reports", w.get("/api/reports", page).status, 200)
 	want(t, "monthly", w.get("/api/reports/monthly", page).status, 200)
 	want(t, "quarterly income", w.get("/api/reports/quarters", page).status, 200)
+	// The Year report as a page the member's own browser prints. The server draws no PDF.
+	printable := w.get("/api/reports/year.html?print=1", cookie)
+	want(t, "the year to print", printable.status, 200)
+	if !strings.Contains(string(printable.body), "Year report · generated") || !strings.Contains(string(printable.body), "@page{size:A4") {
+		t.Errorf("the year to print is not the report page")
+	}
 	want(t, "csv", w.get("/api/reports/entities.csv", cookie).status, 200)
 	want(t, "reader", string(w.get("/api/reader", cookie).body), `{"role":"read","latest":null}`)
 	want(t, "a stylesheet", w.get("/static/reader.css", nil).status, 200)
 
 	// The rest of the desk is not there for a member, whatever the method.
-	for _, path := range []string{"/api/health", "/api/cheques", "/api/desk", "/api/entities", "/api/reports/monthly.pdf", "/api/connection", "/setup"} {
+	for _, path := range []string{"/api/health", "/api/cheques", "/api/desk", "/api/entities", "/api/reports/monthly.pdf", "/api/reports/year.pdf", "/api/connection", "/setup"} {
 		want(t, path, w.get(path, page).status, 404)
 	}
 	want(t, "writing", w.postJSON("/api/entities", map[string]string{"payee_name": "X"}, page).status, 404)
@@ -643,6 +649,8 @@ func TestAReadKeyMakesTheAppReportsOnly(t *testing.T) {
 		"/api/v1/reports/monthly":      200,
 		"/api/v1/reports/entities.csv": 200,
 		"/api/v1/reports/monthly.pdf":  404,
+		"/api/v1/reports/year.html":    200,
+		"/api/v1/reports/year.pdf":     404,
 		"/api/v1/register":             403,
 	} {
 		got, err := a.sync.Read(path)

@@ -121,13 +121,21 @@ function paintYear(root) {
   const period = seg('Period', [['', 'FY'], ['1', 'Q1'], ['2', 'Q2'], ['3', 'Q3'], ['4', 'Q4']], P.quarter ? String(P.quarter) : '',
     v => go('year', { fy: String(fd.fy), q: v || '0' }));
 
+  // On paper: the desk and the app draw the PDF themselves. A member's
+  // browser is given the same page ready to print, and saves the PDF itself.
+  const pq = new URLSearchParams({ fy: String(fd.fy) });
+  if (P.quarter) pq.set('quarter', String(P.quarter));
+  const pdfBtn = deskCanEnter() || window.__banyanShell
+    ? h('a.btn.btn-primary', { href: `/api/reports/year.pdf?${pq}`, download: '' }, 'Download PDF')
+    : h('a.btn.btn-primary', { href: `/api/reports/year.html?${pq}&print=1`, target: '_blank', rel: 'noopener' }, 'Print or save as PDF');
+
   appendTo(root, 
     h('div.page-head',
       h('div',
         h('div.eyebrow', `${fd.label} · April to March${cur ? ` · Q${cur.quarter} in progress` : ''}`),
         h('h2.headline', headline),
         h('p.lede', lede)),
-      h('div.tools', period, fySel)),
+      h('div.tools.no-print', period, fySel, pdfBtn)),
     headNote(d),
     h('div.year-top' + (dominantHead(d) ? '.is-single' : ''),
       dominantHead(d) ? null : ringPanel(d, colour),

@@ -354,6 +354,8 @@ func (a *App) routeTable() []route {
 		post("/api/quarters/fund", a.setFund),
 		get("/api/reports/monthly", a.monthlyReport),
 		get("/api/reports/monthly.pdf", a.monthlyReportPDF),
+		get("/api/reports/year.pdf", a.yearReportPDF),
+		get("/api/reports/year.html", a.yearReportPage),
 		get("/api/reports", a.report),
 		get("/api/reports/{kind}.csv", a.reportCSV),
 		get("/api/export.csv", a.exportCSV),

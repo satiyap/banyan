@@ -452,6 +452,18 @@ func (a *App) readOnly(r *http.Request, path string) *response {
 		if rawQuery == "?" {
 			rawQuery = ""
 		}
+		// The server has no engine to draw a PDF with; this app has.
+		if path == "/api/reports/year.pdf" {
+			res, err := a.readerYearPDF(rawQuery)
+			var known *httpError
+			switch {
+			case errors.As(err, &known):
+				return mustJSON(known.status, obj{{"detail", known.detail}})
+			case err != nil:
+				return refused(err)
+			}
+			return res
+		}
 		reply, err := a.syncer.Read("/api/v1" + path[len("/api"):] + rawQuery)
 		if err != nil {
 			return refused(err)

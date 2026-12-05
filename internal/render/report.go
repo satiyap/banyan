@@ -219,24 +219,9 @@ func (r *Renderer) BuildReportHTML(d *reports.MonthlyReport, today time.Time) (s
 		lede = fmt.Sprintf("%s a month on average, over the %d month%s with cheques.",
 			lakhs(t.PerMonthPaise), t.MonthsPaid, plural(t.MonthsPaid))
 	}
-	// The fonts travel inside the page: it is opened as a lone file.
-	var fonts strings.Builder
-	for _, f := range []struct {
-		family string
-		weight int
-		file   string
-	}{
-		{"Hedvig Letters Serif", 400, "hedvig-letters-serif-latin-400-normal.woff2"},
-		{"Geist", 400, "geist-sans-latin-400-normal.woff2"},
-		{"Geist", 500, "geist-sans-latin-500-normal.woff2"},
-		{"Geist", 600, "geist-sans-latin-600-normal.woff2"},
-	} {
-		data, err := fs.ReadFile(r.Assets, "static/fonts/"+f.file)
-		if err != nil {
-			return "", Error("the app is missing the font %s", f.file)
-		}
-		fmt.Fprintf(&fonts, `@font-face{font-family:"%s";font-weight:%d;src:url("data:font/woff2;base64,%s")}`,
-			f.family, f.weight, base64.StdEncoding.EncodeToString(data))
+	fonts, err := r.reportFonts()
+	if err != nil {
+		return "", err
 	}
 	generated := fmt.Sprintf("%02d %s %d", today.Day(), monthNames[today.Month()-1], today.Year())
 	eyebrow := e(span)
@@ -245,7 +230,7 @@ func (r *Renderer) BuildReportHTML(d *reports.MonthlyReport, today time.Time) (s
 	}
 
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly spend by category</title><style>
-` + fonts.String() + reportCSS + `
+` + fonts + reportCSS + `
 </style></head><body>
 <div class="mast"><b>Banyan</b><span>Monthly spend by category · generated ` + generated + `</span></div>
 <p class="eyebrow">` + eyebrow + `</p>
@@ -298,17 +283,46 @@ ul{list-style:none;margin:0;padding:0}li{display:flex;flex-wrap:wrap;column-gap:
 .keep{break-inside:avoid}
 .foot{margin-top:16pt;color:var(--muted);font-size:7.5pt;border-top:.5pt solid var(--rule);padding-top:5pt}`
 
+// reportFonts is the report's typefaces as @font-face rules. The fonts travel
+// inside the page: it is opened as a lone file.
+func (r *Renderer) reportFonts() (string, error) {
+	var fonts strings.Builder
+	for _, f := range []struct {
+		family string
+		weight int
+		file   string
+	}{
+		{"Hedvig Letters Serif", 400, "hedvig-letters-serif-latin-400-normal.woff2"},
+		{"Geist", 400, "geist-sans-latin-400-normal.woff2"},
+		{"Geist", 500, "geist-sans-latin-500-normal.woff2"},
+		{"Geist", 600, "geist-sans-latin-600-normal.woff2"},
+	} {
+		data, err := fs.ReadFile(r.Assets, "static/fonts/"+f.file)
+		if err != nil {
+			return "", Error("the app is missing the font %s", f.file)
+		}
+		fmt.Fprintf(&fonts, `@font-face{font-family:"%s";font-weight:%d;src:url("data:font/woff2;base64,%s")}`,
+			f.family, f.weight, base64.StdEncoding.EncodeToString(data))
+	}
+	return fonts.String(), nil
+}
+
 // RenderReport writes the monthly report as a PDF and returns its path.
 func (r *Renderer) RenderReport(d *reports.MonthlyReport, outPdf string, today time.Time) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(outPdf), 0o755); err != nil {
-		return "", Error("no report PDF was produced")
-	}
-	_ = os.Remove(outPdf)
 	html, err := r.BuildReportHTML(d, today)
 	if err != nil {
 		return "", err
 	}
-	tmpDir, err := os.MkdirTemp("", "monthly-report-")
+	return r.reportPDF(html, outPdf)
+}
+
+// reportPDF turns one report page into an A4 PDF.
+func (r *Renderer) reportPDF(html, outPdf string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(outPdf), 0o755); err != nil {
+		return "", Error("no report PDF was produced")
+	}
+	_ = os.Remove(outPdf)
+	tmpDir, err := os.MkdirTemp("", "banyan-report-")
 	if err != nil {
 		return "", Error("no report PDF was produced")
 	}

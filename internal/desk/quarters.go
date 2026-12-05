@@ -102,14 +102,19 @@ type quarterStartOut struct {
 	ClosingPaise int64  `json:"closing_paise"`
 }
 
-// quarters is every quarter from the one after the starting point to the end
+// quarterSet is what the income reports are built from.
+type quarterSet struct {
+	start    *quarterStartOut
+	quarters []quarterOut
+	funds    []db.FundRow
+	now      quarterKey
+}
+
+// quarterData is every quarter from the one after the starting point to the end
 // of the current financial year, with its income, spending and the balance
 // it closed on. Quarters still to come carry only cheques already written
 // for them (post-dated); the page projects the rest.
-func (a *App) quarters(rq *req) (*response, error) {
-	if err := rq.check(); err != nil {
-		return nil, err
-	}
+func (a *App) quarterData() (*quarterSet, error) {
 	now, err := a.currentQuarter()
 	if err != nil {
 		return nil, err
@@ -127,11 +132,10 @@ func (a *App) quarters(rq *req) (*response, error) {
 			start = &rows[i]
 		}
 	}
-	out := []quarterOut{}
-	var startOut any
+	set := &quarterSet{quarters: []quarterOut{}, now: now}
 	if start != nil {
 		from := quarterKey{start.Fy, start.Quarter}
-		startOut = quarterStartOut{from.fy, from.quarter, from.label(), *start.ClosingPaise}
+		set.start = &quarterStartOut{from.fy, from.quarter, from.label(), *start.ClosingPaise}
 		balance := *start.ClosingPaise
 		last := quarterKey{now.fy, 4}
 		for k := from.next(); !k.after(last); k = k.next() {
@@ -147,22 +151,37 @@ func (a *App) quarters(rq *req) (*response, error) {
 			r, entered := typed[k]
 			spent := written + r.OutsidePaise
 			balance += r.IncomePaise - spent
-			out = append(out, quarterOut{
+			set.quarters = append(set.quarters, quarterOut{
 				Fy: k.fy, Quarter: k.quarter, Label: k.label(), Current: k == now, Future: k.after(now), Entered: entered,
 				IncomePaise: r.IncomePaise, RegisterPaise: written, OutsidePaise: r.OutsidePaise,
 				SpentPaise: spent, NetPaise: r.IncomePaise - spent, ClosingPaise: balance,
 			})
 		}
 	}
-	funds, err := store.Funds()
+	if set.funds, err = store.Funds(); err != nil {
+		return nil, err
+	}
+	return set, nil
+}
+
+func (a *App) quarters(rq *req) (*response, error) {
+	if err := rq.check(); err != nil {
+		return nil, err
+	}
+	set, err := a.quarterData()
 	if err != nil {
 		return nil, err
 	}
+	var startOut any
+	if set.start != nil {
+		startOut = *set.start
+	}
 	fundsOut := []obj{}
-	for _, f := range funds {
+	for _, f := range set.funds {
 		fundsOut = append(fundsOut, obj{{"fy", f.Fy}, {"label", reports.FyLabel(int(f.Fy))}, {"fund_paise", f.FundPaise}})
 	}
-	return ok(obj{{"start", startOut}, {"quarters", out}, {"funds", fundsOut},
+	now := set.now
+	return ok(obj{{"start", startOut}, {"quarters", set.quarters}, {"funds", fundsOut},
 		{"current", obj{{"fy", now.fy}, {"quarter", now.quarter}, {"label", now.label()}}}})
 }
 
