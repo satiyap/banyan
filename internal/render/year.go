@@ -340,13 +340,7 @@ func (r *Renderer) BuildYearHTML(y *YearReport, today time.Time, forBrowser bool
 <div><b>` + strconv.Itoa(t.Count) + `</b><span>cheque` + plural(t.Count) + `</span></div>
 <div><b>` + strconv.Itoa(t.EntityCount) + `</b><span>` + map[bool]string{true: "entity", false: "entities"}[t.EntityCount == 1] + ` paid</span></div></div>`
 	}
-	sheet, script := "", ""
-	if forBrowser {
-		m := reportPage.Margins
-		sheet = fmt.Sprintf("@page{size:A4;margin:%gmm %gmm %gmm %gmm}@media screen{body{max-width:180mm;margin:12mm auto;padding:0 6mm}}",
-			m[0], m[1], m[2], m[3])
-		script = `<script>addEventListener("load",function(){setTimeout(function(){print()},200)})</script>`
-	}
+	sheet, script := printSheet(forBrowser)
 
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>` + e(periodName(d.Label)) + ` · Banyan year report</title><style>
 ` + fonts + reportCSS + yearCSS + sheet + `

@@ -52,7 +52,11 @@ function paintMonthly(root, d) {
     d.years.map(y => h('option', { value: String(y.fy), selected: y.fy === P.fy }, y.label)));
   fySel.addEventListener('change', () => go('monthly', { range: 'fy', fy: fySel.value }));
   const pdfQ = P.range === '6' ? 'last=6' : `fy=${P.fy}`;
-  const printBtn = h('a.btn.btn-primary', { href: `/api/reports/monthly.pdf?${pdfQ}`, download: '' }, 'Download PDF');
+  // On paper, as on the Year page: the desk and the app draw the PDF
+  // themselves; a member's browser is given the page ready to print.
+  const printBtn = deskCanEnter() || window.__banyanShell
+    ? h('a.btn.btn-primary', { href: `/api/reports/monthly.pdf?${pdfQ}`, download: '' }, 'Download PDF')
+    : h('a.btn.btn-primary', { href: `/api/reports/monthly.html?${pdfQ}&print=1`, target: '_blank', rel: 'noopener' }, 'Print or save as PDF');
 
   // Months not yet begun, and months before the register's first cheque,
   // would only be rows of dashes.

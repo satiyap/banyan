@@ -397,6 +397,11 @@ func TestMembersSignInWithAKeyAndSeeReportsAndNothingElse(t *testing.T) {
 	if !strings.Contains(string(printable.body), "Year report · generated") || !strings.Contains(string(printable.body), "@page{size:A4") {
 		t.Errorf("the year to print is not the report page")
 	}
+	months := w.get("/api/reports/monthly.html?print=1", cookie)
+	want(t, "the months to print", months.status, 200)
+	if !strings.Contains(string(months.body), "Monthly spend by category · generated") || !strings.Contains(string(months.body), "@page{size:A4") {
+		t.Errorf("the months to print is not the report page")
+	}
 	want(t, "csv", w.get("/api/reports/entities.csv", cookie).status, 200)
 	want(t, "reader", string(w.get("/api/reader", cookie).body), `{"role":"read","latest":null}`)
 	want(t, "a stylesheet", w.get("/static/reader.css", nil).status, 200)
@@ -649,6 +654,7 @@ func TestAReadKeyMakesTheAppReportsOnly(t *testing.T) {
 		"/api/v1/reports/monthly":      200,
 		"/api/v1/reports/entities.csv": 200,
 		"/api/v1/reports/monthly.pdf":  404,
+		"/api/v1/reports/monthly.html": 200,
 		"/api/v1/reports/year.html":    200,
 		"/api/v1/reports/year.pdf":     404,
 		"/api/v1/register":             403,

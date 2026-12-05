@@ -176,15 +176,7 @@ func (a *App) yearReportPage(rq *req) (*response, error) {
 		}
 		return nil, err
 	}
-	return &response{
-		status: http.StatusOK,
-		header: [][2]string{
-			{"Content-Type", "text/html; charset=utf-8"},
-			{"Content-Disposition", `inline; filename="` + yearFileName(y) + `.html"`},
-			{"Cache-Control", "no-store"},
-		},
-		body: []byte(html),
-	}, nil
+	return reportPage(html, yearFileName(y)), nil
 }
 
 // yearReportPDF is the Year report as an A4 PDF, for a committee meeting or the file.
@@ -208,11 +200,11 @@ func (a *App) yearReportPDF(rq *req) (*response, error) {
 	return a.pdfResponse(path, name)
 }
 
-// readerYearPDF is the same PDF in an app that only reads: the Banyan server
-// builds the page from the register it holds, and this app's own engine turns
-// it into a PDF. The register never comes here.
-func (a *App) readerYearPDF(rawQuery string) (*response, error) {
-	reply, err := a.syncer.Read("/api/v1/reports/year.html" + rawQuery)
+// readerReportPDF is a report's PDF ("year" or "monthly") in an app that only
+// reads: the Banyan server builds the page from the register it holds, and
+// this app's own engine turns it into a PDF. The register never comes here.
+func (a *App) readerReportPDF(report, rawQuery string) (*response, error) {
+	reply, err := a.syncer.Read("/api/v1/reports/" + report + ".html" + rawQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -227,9 +219,9 @@ func (a *App) readerYearPDF(rawQuery string) (*response, error) {
 	if reply.StatusCode != http.StatusOK {
 		return &response{status: reply.StatusCode, header: [][2]string{{"Content-Type", reply.Header.Get("Content-Type")}}, body: data}, nil
 	}
-	name := "banyan-year.pdf"
+	name := "banyan-" + report + ".pdf"
 	if _, params, err := mime.ParseMediaType(reply.Header.Get("Content-Disposition")); err == nil {
-		if base := filepath.Base(strings.TrimSuffix(params["filename"], ".html")); strings.HasPrefix(base, "banyan-year") {
+		if base := filepath.Base(strings.TrimSuffix(params["filename"], ".html")); strings.HasPrefix(base, "banyan-"+report) {
 			name = base + ".pdf"
 		}
 	}

@@ -164,4 +164,51 @@ func TestYearReportInAReadingApp(t *testing.T) {
 	if old := get(app, "/api/reports/year.pdf?fy=1999"); old.Code != 404 || !strings.Contains(old.Body.String(), "does not offer this report yet") || len(pages) != 1 {
 		t.Errorf("an older server: %d %s", old.Code, old.Body)
 	}
+	// The monthly report comes the same way.
+	months := get(app, "/api/reports/monthly.pdf?last=6")
+	if months.Code != 200 || !strings.HasPrefix(months.Body.String(), "%PDF") ||
+		!strings.Contains(months.Header().Get("Content-Disposition"), `banyan-monthly-last-6-months.pdf`) {
+		t.Fatalf("the monthly PDF: %d %v %s", months.Code, months.Header(), months.Body)
+	}
+	if link.asked[len(link.asked)-1] != "/api/v1/reports/monthly.html?last=6" || len(pages) != 2 || pages[1] != "<!doctype html><title>invented months</title>" {
+		t.Errorf("asked for %v, drew %v", link.asked, pages)
+	}
+}
+
+// The monthly report as a page: the copy a member's browser prints, and the
+// copy an app's engine draws. Invented figures.
+func TestMonthlyReportPage(t *testing.T) {
+	cfg := configFor(t, t.TempDir())
+	var pages []string
+	app := newApp(t, cfg, Options{
+		Today:    func() string { return "2026-11-23" },
+		Renderer: &render.Renderer{Assets: cfg.Assets, Engine: fakeEngine(&pages)},
+	})
+	if _, err := app.db.AddCheque(db.NewCheque{
+		db.F("payee", "Invented <Vendor>"), db.F("amount_paise", int64(10_000_00)), db.F("amount_words", "x"),
+		db.F("cheque_date", "2026-08-20"), db.F("status", "printed"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	html := get(app, "/api/reports/monthly.html?fy=2026&print=1")
+	body := html.Body.String()
+	if html.Code != 200 || html.Header().Get("Content-Type") != "text/html; charset=utf-8" ||
+		html.Header().Get("Content-Disposition") != `inline; filename="banyan-monthly-fy-2026-27.html"` ||
+		!strings.Contains(body, "@page{size:A4") || !strings.Contains(body, "print()") ||
+		!strings.Contains(body, "Invented &lt;Vendor&gt;") || strings.Contains(body, "<Vendor>") || len(pages) != 0 {
+		t.Errorf("the page to print: %d %v", html.Code, html.Header())
+	}
+	plain := get(app, "/api/reports/monthly.html?last=6")
+	if plain.Code != 200 || strings.Contains(plain.Body.String(), "<script") || strings.Contains(plain.Body.String(), "@page") ||
+		plain.Header().Get("Content-Disposition") != `inline; filename="banyan-monthly-last-6-months.html"` {
+		t.Errorf("the page for an app's engine: %d %v", plain.Code, plain.Header())
+	}
+	// The desk's own PDF is drawn from a page with no sheet and no script.
+	if pdf := get(app, "/api/reports/monthly.pdf?fy=2026"); pdf.Code != 200 || len(pages) != 1 ||
+		strings.Contains(pages[0], "@page") || strings.Contains(pages[0], "<script") {
+		t.Errorf("the desk's PDF: %d", pdf.Code)
+	}
+	if res := get(app, "/api/reports/monthly.html?last=40"); res.Code == 200 {
+		t.Errorf("forty months: %d", res.Code)
+	}
 }

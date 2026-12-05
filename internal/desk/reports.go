@@ -109,31 +109,41 @@ func (a *App) monthlyReport(rq *req) (*response, error) {
 	return ok(d)
 }
 
-// monthlyReportPDF is the monthly report as an A4 PDF, for a committee meeting or the file.
-func (a *App) monthlyReportPDF(rq *req) (*response, error) {
+// monthlyQuery is the monthly report a request asks for, with its notes, and
+// the name its file goes by: "banyan-monthly-fy-2026-27" or "banyan-monthly-last-6-months".
+func (a *App) monthlyQuery(rq *req) (*reports.MonthlyReport, string, error) {
 	fy := rq.queryInt("fy", optionalInt)
 	last := rq.queryInt("last", optionalInt)
 	if err := rq.check(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	d, err := a.buildMonthly(fy, last)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var period string
 	if d.Last != nil && *d.Last != 0 {
 		period = "last-" + strconv.Itoa(*d.Last) + "-months"
 	} else {
 		if d.Fy == nil {
-			return nil, refuse(http.StatusInternalServerError, "the report has no financial year")
+			return nil, "", refuse(http.StatusInternalServerError, "the report has no financial year")
 		}
 		words := strings.FieldsFunc(reports.FyLabel(*d.Fy), pycompat.IsSpace)
 		period = "fy-" + strings.Replace(words[len(words)-1], "–", "-", 1)
 	}
 	if err := a.monthlyNotes(d); err != nil {
+		return nil, "", err
+	}
+	return d, "banyan-monthly-" + period, nil
+}
+
+// monthlyReportPDF is the monthly report as an A4 PDF, for a committee meeting or the file.
+func (a *App) monthlyReportPDF(rq *req) (*response, error) {
+	d, name, err := a.monthlyQuery(rq)
+	if err != nil {
 		return nil, err
 	}
-	name := "banyan-monthly-" + period + ".pdf"
+	name += ".pdf"
 	folder, err := os.MkdirTemp(a.cfg.PDFDir, "banyan-report-")
 	if err != nil {
 		return nil, err
@@ -146,6 +156,38 @@ func (a *App) monthlyReportPDF(rq *req) (*response, error) {
 		return nil, err
 	}
 	return a.pdfResponse(path, name)
+}
+
+// monthlyReportPage is the monthly report as one self-contained page, which
+// needs no PDF engine: the Banyan server answers it for members, as it does
+// the Year report (yearReportPage).
+func (a *App) monthlyReportPage(rq *req) (*response, error) {
+	forBrowser := rq.queryStr("print", str(strOptions{def: def("")})) == "1"
+	d, name, err := a.monthlyQuery(rq)
+	if err != nil {
+		return nil, err
+	}
+	html, err := a.renderer.BuildReportHTML(d, time.Now(), forBrowser)
+	if err != nil {
+		if isType(err, "RenderError") {
+			return nil, refuse(http.StatusInternalServerError, "the report could not be rendered: "+message(err))
+		}
+		return nil, err
+	}
+	return reportPage(html, name), nil
+}
+
+// reportPage answers a report as a page, named for the PDF it becomes.
+func reportPage(html, name string) *response {
+	return &response{
+		status: http.StatusOK,
+		header: [][2]string{
+			{"Content-Type", "text/html; charset=utf-8"},
+			{"Content-Disposition", `inline; filename="` + name + `.html"`},
+			{"Cache-Control", "no-store"},
+		},
+		body: []byte(html),
+	}
 }
 
 // report is every report for a financial year, or one quarter of it (Q1 = Apr–Jun).

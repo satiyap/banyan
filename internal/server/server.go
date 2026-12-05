@@ -81,9 +81,10 @@ var readerAPI = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/reports/leaves$`),
 	// Each quarter's income, spending and closing balance: totals, typed in at the desk.
 	regexp.MustCompile(`^/api/reports/quarters$`),
-	// The Year report as a page to print: the figures above and nothing more.
-	// The server draws no PDF; a browser prints the page, an app converts it.
-	regexp.MustCompile(`^/api/reports/year\.html$`),
+	// The Year and Monthly reports as pages to print: the figures and notes
+	// above and nothing more. The server draws no PDF; a browser prints the
+	// page, an app converts it.
+	regexp.MustCompile(`^/api/reports/(year|monthly)\.html$`),
 }
 
 func readerMay(p string) bool {

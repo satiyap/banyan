@@ -991,6 +991,13 @@ func (f *fakeSync) Read(path string) (*http.Response, error) {
 			Body:       io.NopCloser(strings.NewReader("\"Entity\"\r\n")),
 		}, nil
 	}
+	if strings.HasPrefix(path, "/api/v1/reports/monthly.html") {
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Disposition": {`inline; filename="banyan-monthly-last-6-months.html"`}},
+			Body:       io.NopCloser(strings.NewReader("<!doctype html><title>invented months</title>")),
+		}, nil
+	}
 	if strings.HasPrefix(path, "/api/v1/reports/year.html") {
 		if strings.Contains(path, "fy=1999") {
 			return &http.Response{StatusCode: 404, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"detail":"Not Found"}`))}, nil

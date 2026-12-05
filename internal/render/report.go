@@ -100,8 +100,9 @@ func short(m reports.MonthlyMonth) string {
 	return parts[0] + " " + yr
 }
 
-// BuildReportHTML is the whole report as one self-contained page.
-func (r *Renderer) BuildReportHTML(d *reports.MonthlyReport, today time.Time) (string, error) {
+// BuildReportHTML is the whole report as one self-contained page. forBrowser
+// is the copy a member's own browser prints (see printSheet).
+func (r *Renderer) BuildReportHTML(d *reports.MonthlyReport, today time.Time, forBrowser bool) (string, error) {
 	colour := map[string]string{}
 	for i, x := range d.Heads {
 		if i < len(colours) {
@@ -228,9 +229,10 @@ func (r *Renderer) BuildReportHTML(d *reports.MonthlyReport, today time.Time) (s
 	if d.Mode == "fy" {
 		eyebrow += ", April to March"
 	}
+	sheet, script := printSheet(forBrowser)
 
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly spend by category</title><style>
-` + fonts + reportCSS + `
+` + fonts + reportCSS + sheet + `
 </style></head><body>
 <div class="mast"><b>Banyan</b><span>Monthly spend by category · generated ` + generated + `</span></div>
 <p class="eyebrow">` + eyebrow + `</p>
@@ -243,7 +245,21 @@ func (r *Renderer) BuildReportHTML(d *reports.MonthlyReport, today time.Time) (s
 <div class="keep"><h2>How each month splits</h2><div class="legend">` + legend.String() + `</div>` + bars.String() + `</div>
 <h2>Month by month</h2>` + detail.String() + `
 <p class="foot">From the cheque register: issued cheques only (printed, logged and queued); void and failed cheques are left out. Amounts by cheque date, in whole rupees.</p>
-</body></html>`, nil
+` + script + `</body></html>`, nil
+}
+
+// printSheet is what a report page needs to be printed by a member's own
+// browser: the sheet declared in the page, and the print dialog opened. The
+// app's engine is given the sheet directly and must not be given it twice, nor
+// a script, so its copy gets neither.
+func printSheet(forBrowser bool) (sheet, script string) {
+	if !forBrowser {
+		return "", ""
+	}
+	m := reportPage.Margins
+	return fmt.Sprintf("@page{size:A4;margin:%gmm %gmm %gmm %gmm}@media screen{body{max-width:180mm;margin:12mm auto;padding:0 6mm}}",
+			m[0], m[1], m[2], m[3]),
+		`<script>addEventListener("load",function(){setTimeout(function(){print()},200)})</script>`
 }
 
 // The sheet's margins are set on the page handed to the engine, which is what
@@ -309,7 +325,7 @@ func (r *Renderer) reportFonts() (string, error) {
 
 // RenderReport writes the monthly report as a PDF and returns its path.
 func (r *Renderer) RenderReport(d *reports.MonthlyReport, outPdf string, today time.Time) (string, error) {
-	html, err := r.BuildReportHTML(d, today)
+	html, err := r.BuildReportHTML(d, today, false)
 	if err != nil {
 		return "", err
 	}

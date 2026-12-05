@@ -453,8 +453,8 @@ func (a *App) readOnly(r *http.Request, path string) *response {
 			rawQuery = ""
 		}
 		// The server has no engine to draw a PDF with; this app has.
-		if path == "/api/reports/year.pdf" {
-			res, err := a.readerYearPDF(rawQuery)
+		if path == "/api/reports/year.pdf" || path == "/api/reports/monthly.pdf" {
+			res, err := a.readerReportPDF(strings.TrimSuffix(path[len("/api/reports/"):], ".pdf"), rawQuery)
 			var known *httpError
 			switch {
 			case errors.As(err, &known):
