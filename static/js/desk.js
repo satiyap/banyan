@@ -110,7 +110,6 @@ function trayAllDue() {
   const due = dueEntities(State.desk);
   if (!due.length) { toast('Nothing is due this week.'); return; }
   addToTray(due);
-  rerender();
 }
 
 /* ------------------------------------------------------------- verdicts */
@@ -338,7 +337,7 @@ function pdcStrip(desk) {
 
 function riverPanel(desk) {
   const win = deskWindow(desk.today, DeskView.scale);
-  const chips = riverChips(desk, win);
+  let chips = riverChips(desk, win);
   const days = daysBetween(win.start, win.end) + 1;
   const panel = h('section.panel.river-panel');
   const scaleSeg = seg('Scale', [['focus', 'Two weeks'], ['month', 'Month'], ['quarter', 'Quarter']], DeskView.scale, v => {
@@ -394,6 +393,12 @@ function riverPanel(desk) {
     if (!chips.length) field2.appendChild(h('p.empty', 'Nothing due, paid or post-dated in this view.'));
   };
   new ResizeObserver(layout).observe(field2);
+  // Redraws the chips alone, for a change in the tray or the selection.
+  DeskView.river = () => {
+    if (!panel.isConnected) return;
+    chips = riverChips(desk, win);
+    layout();
+  };
   return panel;
 }
 
@@ -411,6 +416,7 @@ function chipNode(c, style) {
     n.addEventListener('keydown', ev => { if (ev.key === 'Enter') open(); if (ev.key === ' ' && c.selectable) { ev.preventDefault(); toggleSel(c.entity.id); } });
   }
   if (c.selectable) {
+    n.dataset.entity = String(c.entity.id);
     const box = h('input.chip-tick', { type: 'checkbox', checked: sel, 'aria-label': `Select ${c.name} for the tray` });
     box.addEventListener('change', () => toggleSel(c.entity.id));
     n.appendChild(box);
@@ -418,11 +424,24 @@ function chipNode(c, style) {
   return n;
 }
 
+/* Ticking a chip changes that chip and the dock, nothing else on the page. */
 function toggleSel(id) {
-  if (DeskView.selected.has(id)) DeskView.selected.delete(id); else DeskView.selected.add(id);
-  rerender();
+  const picked = !DeskView.selected.has(id);
+  if (picked) DeskView.selected.add(id); else DeskView.selected.delete(id);
+  $$(`.chip-r[data-entity="${id}"]`).forEach(n => {
+    n.classList.toggle('is-selected', picked);
+    const box = $('.chip-tick', n);
+    if (box) box.checked = picked;
+  });
   updateDock();
 }
+
+/* The tray changed: only the chips and entity rows that show "in tray" move. */
+on('tray', () => {
+  if (Router.place !== 'desk') return;
+  if (DeskView.river) DeskView.river();
+  if (DeskView.list) DeskView.list.markTray();
+});
 
 /* After adding one entity to the tray, the search is cleared and ready for the next name. */
 function focusEntitySearch() {
@@ -439,23 +458,48 @@ function entityTable(desk) {
   const show = h('select', { 'aria-label': 'Show' },
     [['', 'Everyone'], ['due', 'Due or overdue'], ['regular', 'Regulars'], ['one_off', 'One-offs'], ['unpaid', 'Never paid']]
       .map(([v, l]) => h('option', { value: v, selected: DeskView.show === v }, l)));
+  // Every row is built once; searching shows and hides them, so a button
+  // under the pointer is never swapped for a copy of itself.
+  const rowEls = new Map(desk.entities.map(e => [e.id, entityRow(e)]));
+  const empty = h('p.empty', desk.entities.length ? 'No entity matches.' : 'No entities yet. Write a cheque to a new name, or add one.');
+  list.replaceChildren(...rowEls.values(), empty);
+  const matches = (e, q) => {
+    if (q && !fold([e.entity_name, e.payee_name, e.category, e.head, e.notes].join(' ')).includes(q)) return false;
+    const r = rhythmOf(e.id);
+    if (show.value === 'due') return r && ['overdue', 'due-now', 'due-soon'].includes(r.status) && e.kind !== 'one_off';
+    if (show.value === 'regular') return e.kind !== 'one_off';
+    if (show.value === 'one_off') return e.kind === 'one_off';
+    if (show.value === 'unpaid') return !e.count;
+    return true;
+  };
   const paint = () => {
     const q = fold(search.value);
     DeskView.filter = search.value;
     DeskView.show = show.value;
-    const rows = desk.entities.filter(e => {
-      if (q && !fold([e.entity_name, e.payee_name, e.category, e.head, e.notes].join(' ')).includes(q)) return false;
-      const r = rhythmOf(e.id);
-      if (show.value === 'due') return r && ['overdue', 'due-now', 'due-soon'].includes(r.status) && e.kind !== 'one_off';
-      if (show.value === 'regular') return e.kind !== 'one_off';
-      if (show.value === 'one_off') return e.kind === 'one_off';
-      if (show.value === 'unpaid') return !e.count;
-      return true;
+    let shown = 0;
+    desk.entities.forEach(e => {
+      const hit = !!matches(e, q);
+      rowEls.get(e.id).hidden = !hit;
+      if (hit) shown++;
     });
-    list.replaceChildren(...rows.map(e => entityRow(e)));
-    if (!rows.length) list.appendChild(h('p.empty', desk.entities.length ? 'No entity matches.' : 'No entities yet. Write a cheque to a new name, or add one.'));
+    empty.hidden = shown > 0;
   };
-  search.addEventListener('input', debounce(paint, 120));
+  DeskView.list = {
+    // A row whose "in tray" state changed is rebuilt; the rest stay as they are.
+    markTray() {
+      if (!box.isConnected) return;
+      desk.entities.forEach(e => {
+        const old = rowEls.get(e.id);
+        if (old.dataset.inTray === String(State.tray.some(d => d.entity_id === e.id))) return;
+        const row = entityRow(e);
+        row.hidden = old.hidden;
+        old.replaceWith(row);
+        rowEls.set(e.id, row);
+      });
+    },
+    clearSearch() { search.value = ''; paint(); },
+  };
+  search.addEventListener('input', debounce(() => afterPress(paint), 120));
   show.addEventListener('change', paint);
   appendTo(box, 
     h('div.panel-head',
@@ -475,7 +519,7 @@ function entityRow(e) {
     ? h('span.tag.tone-' + TONE[r.status], r.days_until_due < 0 ? `${-r.days_until_due}d late` : `due ${relDays(r.days_until_due)}`) : null;
   const inTray = State.tray.some(d => d.entity_id === e.id);
   // The row opens the register on this entity's leaves; its buttons keep their own jobs.
-  return h('div.ent-row.is-link', { onclick: ev => { if (!ev.target.closest('button, a')) go('register', { entity: e.id }); } },
+  const row = h('div.ent-row.is-link',{ onclick: ev => { if (!ev.target.closest('button, a')) go('register', { entity: e.id }); } },
     h('div.ent-who',
       h('a.strong.ent-name', { href: `#/register?entity=${e.id}`, title: 'Show the leaves written for this entity' }, entityLabel(e)),
       h('div.sub', e.kind === 'per_cheque' ? `pays ${e.payee_prefix ? e.payee_prefix + ' …' : 'a payee typed per cheque'}` : `pays ${e.payee_name}`)),
@@ -487,8 +531,10 @@ function entityRow(e) {
     h('div.row-acts',
       h('button.btn.btn-quiet.btn-xs', { type: 'button', onclick: () => writeInTray({ entity: e }) }, 'Write'),
       h('button.btn.btn-quiet.btn-xs', { type: 'button', disabled: inTray, title: inTray ? 'Already in the tray' : 'Add to the tray',
-        onclick: () => { addToTray([e]); DeskView.filter = ''; rerender(); focusEntitySearch(); } }, inTray ? 'In tray' : '+ Tray'),
+        onclick: () => { addToTray([e]); if (DeskView.list) DeskView.list.clearSearch(); focusEntitySearch(); } }, inTray ? 'In tray' : '+ Tray'),
       h('button.btn-link', { type: 'button', onclick: () => editEntity(e) }, 'edit')));
+  row.dataset.inTray = String(inTray);
+  return row;
 }
 
 /* ------------------------------------------------------------- dock */
@@ -516,7 +562,6 @@ on('dock', () => {
       const picked = [...DeskView.selected].map(entityById).filter(Boolean);
       DeskView.selected.clear();
       addToTray(picked);
-      rerender();
     } }, 'Add selected') : null,
     n ? h('a.btn.btn-primary.btn-sm', { href: '#/tray' }, 'Open tray') : null);
   hydrateIcons(dock);

@@ -247,10 +247,67 @@ const State = {
 const TRAY_KEY = 'banyan.batch.drafts';    // kept so drafts already saved still load
 
 const listeners = {};
+/* A click is lost if the element under a held mouse button is replaced before
+   it is released: a redraw that lands mid-press waits until the click is done. */
+let pressing = false;
+let afterPressQueue = [];
+function afterPress(fn) {
+  if (!pressing) { fn(); return; }
+  if (!afterPressQueue.includes(fn)) afterPressQueue.push(fn);
+}
+document.addEventListener('pointerdown', () => { pressing = true; }, true);
+const pressEnded = () => {
+  if (!pressing) return;
+  pressing = false;
+  // After the click this release produces has been handled.
+  setTimeout(() => { const q = afterPressQueue; afterPressQueue = []; q.forEach(fn => fn()); }, 0);
+};
+document.addEventListener('pointerup', pressEnded, true);
+document.addEventListener('pointercancel', pressEnded, true);
+// A release outside the window, or a dragged link, may never send pointerup.
+document.addEventListener('dragend', pressEnded, true);
+window.addEventListener('blur', pressEnded);
+
+/* When the person last touched the page, and who wants to hear that they
+   are back: the background checks slow down while nobody is here. */
+const Activity = { last: Date.now(), wake: [] };
+let wakeAt = 0;
+['pointerdown', 'keydown', 'wheel'].forEach(type => document.addEventListener(type, () => {
+  Activity.last = Date.now();
+  if (Activity.last - wakeAt < 5000) return;
+  wakeAt = Activity.last;
+  Activity.wake.forEach(fn => fn());
+}, true));
+
+/* A change found in the background waits until the person has stopped
+   clicking and typing, then redraws once. */
+const QUIET_MS = 2000;
+const quietQueue = new Set();
+let quietTimer = null;
+function typingInContent() {
+  const a = document.activeElement;
+  const content = $('#content');
+  return !!(a && content && content.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
+}
+function whenQuiet(fn) {
+  quietQueue.add(fn);
+  if (quietTimer) return;
+  const tick = () => {
+    const wait = Activity.last + QUIET_MS - Date.now();
+    if (pressing || wait > 0 || typingInContent()) { quietTimer = setTimeout(tick, Math.max(wait, 1000)); return; }
+    quietTimer = null;
+    const q = [...quietQueue];
+    quietQueue.clear();
+    q.forEach(f => f());
+  };
+  quietTimer = setTimeout(tick, 0);
+}
+
 function on(topic, fn) { (listeners[topic] = listeners[topic] || []).push(fn); }
 function emit(topic, data) { (listeners[topic] || []).forEach(fn => { try { fn(data); } catch (e) { console.error(e); } }); }
 
-async function loadDesk() {
+/* background: asked by the periodic check, not by the person's own action. */
+async function loadDesk({ background = false } = {}) {
   try {
     const desk = await api('/api/desk');
     // Without cheque books, the next leaf is the register's own guess.
@@ -266,10 +323,12 @@ async function loadDesk() {
     State.entities = desk.entities;
     if (same) return;
   } catch (err) {
-    toast(err.message, true);
+    // A check nobody asked for stays quiet; the header already says when the
+    // server is unreachable.
+    if (!background) toast(err.message, true);
     return;
   }
-  emit('desk');
+  emit('desk', { background });
 }
 
 function saveTray() { store(TRAY_KEY, State.tray); emit('tray'); }
@@ -486,7 +545,8 @@ function route() {
 
 /* Re-render the current place when data it shows changes, unless the
    person is typing in it. */
-function rerender() {
+function rerender() { afterPress(rerenderNow); }
+function rerenderNow() {
   const p = Places[Router.place];
   if (!p) return;
   if (p.refresh) { p.refresh(); return; }
