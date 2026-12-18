@@ -2,6 +2,11 @@
 
 What each release of the Banyan desktop app does. The full history is in the git log.
 
+## 2.7.2 — 2026-12-18
+
+- Desk and Tray: a click is no longer lost when the page refreshes under it.
+- An edited calibration or a synced register shows on the desk within seconds.
+
 ## 2.7.1 — 2026-12-05
 
 - Members can print the Monthly report or save it as a PDF, in the app and on the website.
