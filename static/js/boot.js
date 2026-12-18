@@ -36,51 +36,75 @@ async function boot() {
   on('tray', updateDock);
   window.addEventListener('hashchange', route);
   route();
-  startChecks();
+  startLive();
 }
 
 /* A printer gets switched on and off, the calibration file gets edited and
    the register changes (a sync, another window) while the page stays open.
-   Checked every 30s while someone is using the desk; once nobody has touched
-   it for two minutes the gap doubles up to ten minutes, and nothing is asked
-   while the window is hidden. Coming back after a lull checks at once. */
-const Checks = { base: 30000, max: 600000, idleAfter: 120000, delay: 30000, last: 0, timer: null, running: false };
+   The page waits on /api/live, which answers when one of them changes; the
+   server does the checking, only while a page is waiting. The page stops
+   waiting once nobody has touched it for five minutes or the window is
+   hidden, and starts again when someone comes back: anything that changed
+   meanwhile is in the first answer. */
+const Live = { token: null, seen: null, running: false, ctrl: null, idleAfter: 300000, retry: 0 };
 
-async function checkNow() {
-  if (Checks.running) return;
-  Checks.running = true;
-  Checks.last = Date.now();
-  try { await Promise.all([loadHealth(), loadCalibration(), loadDesk({ background: true })]); }
-  finally { Checks.running = false; }
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function liveLoop() {
+  if (Live.running) return;
+  Live.running = true;
+  try {
+    while (!document.hidden && Date.now() - Activity.last < Live.idleAfter) {
+      Live.ctrl = new AbortController();
+      let answer;
+      try {
+        answer = await api('/api/live' + (Live.token == null ? '' : `?since=${Live.token}`), { signal: Live.ctrl.signal });
+      } catch (err) {
+        if (err.name === 'AbortError') break;
+        // Refused (a reports-only app, an older desk): nothing to wait on here.
+        if (err.status && err.status < 500) break;
+        // A 5xx is the desk stumbling once, not refusing: keep waiting. No
+        // answer at all means the server is down: say so. Either way, try
+        // again later.
+        if (!err.status && State.health) applyHealth(null);
+        Live.retry = Math.min((Live.retry || 2500) * 2, 60000);
+        await pause(Live.retry);
+        continue;
+      }
+      Live.retry = 0;
+      liveApply(answer);
+    }
+  } finally {
+    Live.ctrl = null;
+    Live.running = false;
+  }
 }
 
-function scheduleCheck() {
-  clearTimeout(Checks.timer);
-  Checks.timer = setTimeout(async () => {
-    Checks.timer = null;
-    if (document.hidden) return;          // picked up again when the window shows
-    const idle = Date.now() - Activity.last > Checks.idleAfter;
-    Checks.delay = idle ? Math.min(Checks.delay * 2, Checks.max) : Checks.base;
-    await checkNow();
-    scheduleCheck();
-  }, Checks.delay);
+const deskInBackground = () => loadDesk({ background: true });
+
+function liveApply(answer) {
+  const before = Live.seen;
+  Live.token = answer.token;
+  Live.seen = answer;
+  if (answer.health && JSON.stringify(answer.health) !== JSON.stringify(State.health)) applyHealth(answer.health);
+  // The first answer only sets the marks: boot has just loaded everything.
+  if (!before) return;
+  if (answer.calibration !== before.calibration) loadCalibration();
+  if (answer.register !== before.register || answer.day !== before.day) {
+    whenQuiet(deskInBackground);
+  }
 }
 
-function wakeChecks() {
-  if (document.hidden) return;
-  const stale = Date.now() - Checks.last >= Checks.base;
-  if (Checks.delay === Checks.base && Checks.timer && !stale) return;
-  Checks.delay = Checks.base;
-  if (stale) checkNow();
-  scheduleCheck();
-}
-
-function startChecks() {
-  Checks.last = Date.now();               // boot has just loaded everything
-  scheduleCheck();
-  Activity.wake.push(wakeChecks);
-  window.addEventListener('focus', wakeChecks);
-  document.addEventListener('visibilitychange', wakeChecks);
+function startLive() {
+  Activity.wake.push(liveLoop);
+  window.addEventListener('focus', liveLoop);
+  window.addEventListener('online', liveLoop);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (Live.ctrl) Live.ctrl.abort(); } else liveLoop();
+  });
+  // A reload or a new version ends the wait itself, rather than leaving WebKit to cut it.
+  window.addEventListener('pagehide', () => { if (Live.ctrl) Live.ctrl.abort(); });
+  liveLoop();
 }
 
 boot();

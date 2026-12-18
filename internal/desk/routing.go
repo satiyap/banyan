@@ -317,6 +317,7 @@ func (a *App) routeTable() []route {
 	del := func(path string, h handler) route { return declare("DELETE", path, h) }
 	return []route{
 		get("/api/health", a.health),
+		get("/api/live", a.liveRoute),
 		get("/api/calibration", a.getCalibration),
 		get("/api/printers", a.printers),
 		get("/api/next-cheque-no", a.nextChequeNo),

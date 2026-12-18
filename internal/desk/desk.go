@@ -116,6 +116,9 @@ type App struct {
 	kick      chan struct{}
 	stop      chan struct{}
 	stopOnce  sync.Once
+
+	// What a waiting page is told about: see live.go.
+	live liveState
 }
 
 // New opens the register and loads the calibration. It fails at once when the

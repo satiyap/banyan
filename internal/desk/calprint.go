@@ -10,14 +10,28 @@ import (
 	"github.com/satiyap/banyan/internal/render"
 )
 
+// listPrinters asks the print system, and with probe each device, which
+// takes a second or two. Tests stand a list in for it.
+var listPrinters = printing.ListPrinters
+
 func (a *App) health(rq *req) (*response, error) {
+	printers := listPrinters(true)
+	body, err := a.healthBody(printers)
+	if err != nil {
+		return nil, err
+	}
+	a.liveHealth(body, printers)
+	return ok(body)
+}
+
+// healthBody is /api/health's answer for printers already asked about.
+func (a *App) healthBody(printers []printing.Printer) (obj, error) {
 	c, err := a.calibration()
 	if err != nil {
 		return nil, err
 	}
 	rendererOK, rendererPath := a.renderer.Info()
 
-	printers := printing.ListPrinters(true)
 	// The queue the next cheque would go to. A queue existing is not enough:
 	// the print system calls a switched-off printer "idle".
 	var target *printing.Printer
@@ -32,7 +46,7 @@ func (a *App) health(rq *req) (*response, error) {
 	}
 	printerOK := target != nil && (target.Online == nil || *target.Online)
 	calError := a.calibrationError()
-	return ok(obj{
+	return obj{
 		{"ok", rendererOK && printerOK && calError == ""},
 		{"calibration", obj{
 			{"version", c.Version},
@@ -45,7 +59,7 @@ func (a *App) health(rq *req) (*response, error) {
 		{"page_mm", obj{{"w", calibration.PageWMM}, {"h", calibration.PageHMM}}},
 		{"db", a.cfg.DBPath},
 		{"desk_version", a.version},
-	})
+	}, nil
 }
 
 func warningsOf(c *calibration.Calibration) []string {

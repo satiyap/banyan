@@ -427,12 +427,15 @@ function printerOf(hh) {
 }
 
 async function loadHealth() {
-  try {
-    State.health = await api('/api/health');
-  } catch (err) {
-    State.health = null;
-  }
-  const hh = State.health;
+  let hh = null;
+  try { hh = await api('/api/health'); } catch (err) { hh = null; }
+  await applyHealth(hh);
+}
+
+/* Shows a health answer, asked for or pushed by /api/live: the printer chip
+   in the header, and anything listening for 'health'. */
+async function applyHealth(hh) {
+  State.health = hh;
   const p = printerOf(hh);
   const ok = hh && hh.renderer.ok && !hh.calibration.error && p && p.online !== false;
   $('#printerDot').className = 'dot ' + (ok ? 'ok' : 'bad');
